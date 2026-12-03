@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clay - UI Layout Library</title>
+    <style>
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            padding: 0;
+            margin: 0;
+            pointer-events: none;
+        }
+
+        @font-face {
+            font-family: 'Calistoga';
+            font-style: normal;
+            font-weight: 400;
+            src: url('/fonts/Calistoga-Regular.ttf') format('truetype');
+        }
+
+        @font-face {
+            font-family: 'Quicksand';
+            font-style: normal;
+            font-weight: 400;
+            src: url('/fonts/Quicksand-Semibold.ttf') format('truetype');
+        }
+
+        body>canvas {
+            width: 100%;
+            height: 100%;
+            pointer-events: auto;
+        }
+    </style>
+</head>
+<script type="module">
+    const CLAY_RENDER_COMMAND_TYPE_NONE = 0;
+    const CLAY_RENDER_COMMAND_TYPE_RECTANGLE = 1;
+    const CLAY_RENDER_COMMAND_TYPE_BORDER = 2;
+    const CLAY_RENDER_COMMAND_TYPE_TEXT = 3;
+    const CLAY_RENDER_COMMAND_TYPE_IMAGE = 4;
+    const CLAY_RENDER_COMMAND_TYPE_SCISSOR_START = 5;
+    const CLAY_RENDER_COMMAND_TYPE_SCISSOR_END = 6;
+    const CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_START = 7;
+    const CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_END = 8;
+    const CLAY_RENDER_COMMAND_TYPE_CUSTOM = 9;
+    const EDIT_TEXT_KEY_LEFT = 0x110000;
+    const EDIT_TEXT_KEY_RIGHT = 0x110001;
+    const EDIT_TEXT_KEY_HOME = 0x110002;
+    const EDIT_TEXT_KEY_END = 0x110003;
+    const EDIT_TEXT_KEY_DELETE = 0x110004;
+    const GLOBAL_FONT_SCALING_FACTOR = 0.8;
+    let renderCommandSize = 0;
+    let scratchSpaceAddress = 0;
+    let heapSpaceAddress = 0;
+    let memoryDataView;
+    let textDecoder = new TextDecoder("utf-8");
+    let previousFrameTime;
+    let fontsById = ['Quicksand'];
+    let elementCache = {};
+    let imageCache = {};
+    let instance;
+    let snapshotStarted = false;
+    let colorDefinition = {
+        type: 'struct', members: [
+            { name: 'r', type: 'float' },
+            { name: 'g', type: 'float' },
+            { name: 'b', type: 'float' },
+            { name: 'a', type: 'float' },
+        ]
+    };
+    let stringSliceDefinition = {
+        type: 'struct', members: [
+            { name: 'length', type: 'uint32_t' },
+            { name: 'chars', type: 'uint32_t' },
+            { name: 'baseChars', type: 'uint32_t' },
+        ]
+    };
+    let cornerRadiusDefinition = {
+        type: 'struct', members: [
+            { name: 'topLeft', type: 'float' },
+            { name: 'topRight', type: 'float' },
+            { name: 'bottomLeft', type: 'float' },
+            { name: 'bottomRight', type: 'float' },
+        ]
+    };
+    let borderWidthDefinition = {
+        type: 'struct', members: [
+            { name: 'left', type: 'uint16_t' },
+            { name: 'right', type: 'uint16_t' },
+            { name: 'top', type: 'uint16_t' },
+            { name: 'bottom', type: 'uint16_t' },
+            { name: 'betweenChildren', type: 'uint16_t' },
+        ]
+    };
+    let rectangleRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'backgroundColor', ...colorDefinition },
+            { name: 'cornerRadius', ...cornerRadiusDefinition },
+        ]
+    };
+    let borderRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'color', ...colorDefinition },
+            { name: 'cornerRadius', ...cornerRadiusDefinition },
+            { name: 'width', ...borderWidthDefinition },
+        ]
+    };
+    let textElementConfigDefinition = {
+        type: 'struct', members: [
+            { name: 'userData', type: 'uint32_t' },
+            { name: 'textColor', ...colorDefinition },
+            { name: 'fontId', type: 'uint16_t' },
+            { name: 'fontSize', type: 'uint16_t' },
+            { name: 'letterSpacing', type: 'uint16_t' },
+            { name: 'lineHeight', type: 'uint16_t' },
+            { name: 'wrapMode', type: 'uint8_t' },
+            { name: 'textAlignment', type: 'uint8_t' },
+        ]
+    };
+    let textRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'stringContents', ...stringSliceDefinition },
+            { name: 'textColor', ...colorDefinition },
+            { name: 'fontId', type: 'uint16_t' },
+            { name: 'fontSize', type: 'uint16_t' },
+            { name: 'letterSpacing', type: 'uint16_t' },
+            { name: 'lineHeight', type: 'uint16_t' },
+        ]
+    };
+    let imageRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'backgroundColor', ...colorDefinition },
+            { name: 'cornerRadius', ...cornerRadiusDefinition },
+            { name: 'imageData', type: 'uint32_t' },
+        ]
+    };
+    let customRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'backgroundColor', ...colorDefinition },
+            { name: 'cornerRadius', ...cornerRadiusDefinition },
+            { name: 'customData', type: 'uint32_t' },
+        ]
+    };
+    let clipRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'horizontal', type: 'uint8_t' },
+            { name: 'vertical', type: 'uint8_t' },
+        ]
+    };
+    let overlayColorRenderDataDefinition = {
+        type: 'struct', members: [
+            { name: 'color', ...colorDefinition },
+        ]
+    };
+    let renderCommandDefinition = {
+        type: 'struct',
+        members: [
+            {
+                name: 'boundingBox', type: 'struct', members: [
+                    { name: 'x', type: 'float' },
+                    { name: 'y', type: 'float' },
+                    { name: 'width', type: 'float' },
+                    { name: 'height', type: 'float' },
+                ]
+            },
+            {
+                name: 'renderData', type: 'union', members: [
+                    { name: 'rectangle', ...rectangleRenderDataDefinition },
+                    { name: 'border', ...borderRenderDataDefinition },
+                    { name: 'text', ...textRenderDataDefinition },
+                    { name: 'image', ...imageRenderDataDefinition },
+                    { name: 'custom', ...customRenderDataDefinition },
+                    { name: 'clip', ...clipRenderDataDefinition },
+                    { name: 'overlayColor', ...overlayColorRenderDataDefinition },
+                ]
+            },
+            { name: 'userData', type: 'uint32_t' },
+            { name: 'id', type: 'uint32_t' },
+            { name: 'zIndex', type: 'uint16_t' },
+            { name: 'commandType', type: 'uint8_t' },
+        ]
+    };
+
+    function alignTo(value, alignment) {
+        return Math.ceil(value / alignment) * alignment;
+    }
+
+    function getTypeAlignment(definition) {
+        switch (definition.type) {
+            case 'struct':
+            case 'union':
+                return Math.max(...definition.members.map(getTypeAlignment));
+            case 'float':
+            case 'uint32_t':
+                return 4;
+            case 'uint16_t':
+                return 2;
+            case 'uint8_t':
+                return 1;
+            default:
+                throw new Error("Unimplemented C data type " + definition.type);
+        }
+    }
+
+    function getStructTotalSize(definition) {
+        switch (definition.type) {
+            case 'struct': {
+                let offset = 0;
+                for (const member of definition.members) {
+                    offset = alignTo(offset, getTypeAlignment(member));
+                    offset += getStructTotalSize(member);
+                }
+                return alignTo(offset, getTypeAlignment(definition));
+            }
+            case 'union': {
+                let size = 0;
+                for (const member of definition.members) {
+                    size = Math.max(size, getStructTotalSize(member));
+                }
+                return alignTo(size, getTypeAlignment(definition));
+            }
+            case 'float': return 4;
+            case 'uint32_t': return 4;
+            case 'uint16_t': return 2;
+            case 'uint8_t': return 1;
+            default: {
+                throw new Error("Unimplemented C data type " + definition.type);
+            }
+        }
+    }
+
+    function readStructAtAddress(address, definition) {
+        switch (definition.type) {
+            case 'struct': {
+                let struct = { __size: 0 };
+                let offset = 0;
+                for (const member of definition.members) {
+                    offset = alignTo(offset, getTypeAlignment(member));
+                    let result = readStructAtAddress(address + offset, member);
+                    struct[member.name] = result;
+                    offset += result.__size;
+                }
+                struct.__size = alignTo(offset, getTypeAlignment(definition));
+                return struct;
+            }
+            case 'union': {
+                let union = { __size: getStructTotalSize(definition) };
+                for (const member of definition.members) {
+                    union[member.name] = readStructAtAddress(address, member);
+                }
+                return union;
+            }
+            case 'float': return { value: memoryDataView.getFloat32(address, true), __size: 4 };
+            case 'uint32_t': return { value: memoryDataView.getUint32(address, true), __size: 4 };
+            case 'uint16_t': return { value: memoryDataView.getUint16(address, true), __size: 2 };
+            case 'uint8_t': return { value: memoryDataView.getUint8(address), __size: 1 };
+            default: {
+                throw new Error("Unimplemented C data type " + definition.type);
+            }
+        }
+    }
+
+    function getTextDimensions(text, font) {
+        // re-use canvas object for better performance
+        window.canvasContext.font = font;
+        let metrics = window.canvasContext.measureText(text);
+        return { width: metrics.width, height: metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent };
+    }
+
+    function createMainArena(arenaStructAddress, arenaMemoryAddress) {
+        let memorySize = instance.exports.Clay_MinMemorySize();
+        // Last arg is address to store return value
+        instance.exports.Clay_CreateArenaWithCapacityAndMemory(arenaStructAddress, memorySize, arenaMemoryAddress);
+    }
+    async function init() {
+        await Promise.all(fontsById.map(f => document.fonts.load(`12px "${f}"`)));
+        window.htmlRoot = document.body.appendChild(document.createElement('div'));
+        window.canvasRoot = document.body.appendChild(document.createElement('canvas'));
+        window.canvasContext = window.canvasRoot.getContext("2d");
+        window.mousePositionXThisFrame = 0;
+        window.mousePositionYThisFrame = 0;
+        window.mouseWheelXThisFrame = 0;
+        window.mouseWheelYThisFrame = 0;
+        window.touchDown = false;
+        let zeroTimeout = null;
+        addEventListener("wheel", (event) => {
+            window.mouseWheelXThisFrame = event.deltaX * -0.1;
+            window.mouseWheelYThisFrame = event.deltaY * -0.1;
+            clearTimeout(zeroTimeout);
+            zeroTimeout = setTimeout(() => {
+                window.mouseWheelXThisFrame = 0;
+                window.mouseWheelYThisFrame = 0;
+            }, 10);
+        });
+
+        function handleTouch(event) {
+            if (event.touches.length === 1) {
+                window.touchDown = true;
+                window.mousePositionXThisFrame = event.changedTouches[0].pageX;
+                window.mousePositionYThisFrame = event.changedTouches[0].pageY;
+            }
+        }
+
+        document.addEventListener("touchstart", handleTouch);
+        document.addEventListener("touchstart", () => {
+            if (instance) {
+                instance.exports.EditText_Blur();
+            }
+        });
+        document.addEventListener("touchmove", handleTouch);
+        document.addEventListener("touchend", () => {
+            window.touchDown = false;
+            window.mousePositionXThisFrame = 0;
+            window.mousePositionYThisFrame = 0;
+        })
+
+        document.addEventListener("mousemove", (event) => {
+            window.mousePositionXThisFrame = event.x;
+            window.mousePositionYThisFrame = event.y;
+        });
+
+        document.addEventListener("mousedown", (event) => {
+            window.mouseDown = true;
+            if (instance) {
+                instance.exports.EditText_Blur();
+            }
+        });
+
+        document.addEventListener("keydown", (event) => {
+            if (!instance) {
+                return;
+            }
+            const shortcut = (event.ctrlKey || event.metaKey) && !event.altKey
+                ? event.key.toLowerCase()
+                : "";
+            if (shortcut === "c" || shortcut === "v") {
+                const textPointer = instance.exports.EditText_GetValuePointer();
+                if (textPointer === 0) {
+                    return;
+                }
+                event.preventDefault();
+
+                if (shortcut === "c") {
+                    const textLength = instance.exports.EditText_GetValueLength();
+                    const text = textDecoder.decode(
+                        new Uint8Array(instance.exports.memory.buffer, textPointer, textLength)
+                    );
+                    if (!navigator.clipboard?.writeText) {
+                        console.error("Clipboard writing is unavailable in this browser context.");
+                        return;
+                    }
+                    navigator.clipboard.writeText(text).catch(error => {
+                        console.error("Could not copy EditText contents to the clipboard.", error);
+                    });
+                    return;
+                }
+
+                if (!navigator.clipboard?.readText) {
+                    console.error("Clipboard reading is unavailable in this browser context.");
+                    return;
+                }
+                navigator.clipboard.readText().then(clipboardText => {
+                    if (instance.exports.EditText_GetValuePointer() !== textPointer) {
+                        return;
+                    }
+                    const pasteText = clipboardText.replace(/\r\n?/g, "\n").replace(/[\n\t]/g, " ");
+                    for (const character of pasteText) {
+                        instance.exports.EditText_HandleKey(character.codePointAt(0));
+                    }
+                }).catch(error => {
+                    console.error("Could not paste clipboard contents into EditText.", error);
+                });
+                return;
+            }
+            if (instance.exports.EditText_GetValuePointer() !== 0) {
+                if (event.key === "Enter") {
+                    instance.exports.EditText_HandleKey(10);
+                    event.preventDefault();
+                    return;
+                }
+                const editTextKey = {
+                    ArrowLeft: EDIT_TEXT_KEY_LEFT,
+                    ArrowRight: EDIT_TEXT_KEY_RIGHT,
+                    Home: EDIT_TEXT_KEY_HOME,
+                    End: EDIT_TEXT_KEY_END,
+                    Delete: EDIT_TEXT_KEY_DELETE,
+                }[event.key];
+                if (event.key === "Backspace" || editTextKey !== undefined) {
+                    instance.exports.EditText_HandleKey(event.key === "Backspace" ? 8 : editTextKey);
+                    event.preventDefault();
+                    return;
+                }
+            }
+            if (!event.ctrlKey && !event.metaKey && !event.altKey && Array.from(event.key).length === 1) {
+                instance.exports.EditText_HandleKey(event.key.codePointAt(0));
+            }
+            if (event.key === "ArrowDown") {
+                window.arrowKeyDownPressedThisFrame = true;
+            }
+            if (event.key === "ArrowUp") {
+                window.arrowKeyUpPressedThisFrame = true;
+            }
+            if (event.key === "d") {
+                window.dKeyPressedThisFrame = true;
+            }
+        });
+
+        const importObject = {
+            clay: {
+                measureTextFunction: (addressOfDimensions, textToMeasure, addressOfConfig, userData) => {
+                    let stringLength = memoryDataView.getUint32(textToMeasure, true);
+                    let pointerToString = memoryDataView.getUint32(textToMeasure + 4, true);
+                    let textConfig = readStructAtAddress(addressOfConfig, textElementConfigDefinition);
+                    let textDecoder = new TextDecoder("utf-8");
+                    let text = textDecoder.decode(memoryDataView.buffer.slice(pointerToString, pointerToString + stringLength));
+                    let sourceDimensions = getTextDimensions(text, `${Math.round(textConfig.fontSize.value * GLOBAL_FONT_SCALING_FACTOR)}px ${fontsById[textConfig.fontId.value]}`);
+                    memoryDataView.setFloat32(addressOfDimensions, sourceDimensions.width, true);
+                    memoryDataView.setFloat32(addressOfDimensions + 4, sourceDimensions.height, true);
+                },
+                queryScrollOffsetFunction: (addressOfOffset, elementId) => {
+                    let container = document.getElementById(elementId.toString());
+                    if (container) {
+                        memoryDataView.setFloat32(addressOfOffset, -container.scrollLeft, true);
+                        memoryDataView.setFloat32(addressOfOffset + 4, -container.scrollTop, true);
+                    }
+                },
+            },
+        };
+        ({ instance } = await WebAssembly.instantiateStreaming(
+            fetch("./index.wasm"), importObject
+        ));
+        memoryDataView = new DataView(new Uint8Array(instance.exports.memory.buffer).buffer);
+        scratchSpaceAddress = instance.exports.__heap_base.value;
+        heapSpaceAddress = instance.exports.__heap_base.value + 2048;
+        let arenaAddress = scratchSpaceAddress + 8;
+        window.instance = instance;
+        createMainArena(arenaAddress, heapSpaceAddress);
+        instance.exports.InitializeClay(arenaAddress, window.innerWidth, window.innerHeight);
+        renderCommandSize = getStructTotalSize(renderCommandDefinition);
+        previousFrameTime = performance.now();
+        requestAnimationFrame(renderLoop);
+    }
+
+    function renderLoopCanvas() {
+        let length = memoryDataView.getUint32(scratchSpaceAddress + 4, true);
+        let arrayOffset = memoryDataView.getUint32(scratchSpaceAddress + 8, true);
+        window.canvasRoot.width = window.innerWidth * window.devicePixelRatio;
+        window.canvasRoot.height = window.innerHeight * window.devicePixelRatio;
+        window.canvasRoot.style.width = window.innerWidth + 'px';
+        window.canvasRoot.style.height = window.innerHeight + 'px';
+        let ctx = window.canvasContext;
+        let scale = window.devicePixelRatio;
+        for (let i = 0; i < length; i++, arrayOffset += renderCommandSize) {
+            let renderCommand = readStructAtAddress(arrayOffset, renderCommandDefinition);
+            let boundingBox = renderCommand.boundingBox;
+            const x = boundingBox.x.value * scale;
+            const y = boundingBox.y.value * scale;
+            const width = boundingBox.width.value * scale;
+            const height = boundingBox.height.value * scale;
+
+            switch (renderCommand.commandType.value) {
+                case CLAY_RENDER_COMMAND_TYPE_RECTANGLE: {
+                    const config = renderCommand.renderData.rectangle;
+                    const color = config.backgroundColor;
+                    ctx.fillStyle = `rgba(${color.r.value}, ${color.g.value}, ${color.b.value}, ${color.a.value / 255})`;
+                    ctx.beginPath();
+                    ctx.roundRect(x, y, width, height, [
+                        config.cornerRadius.topLeft.value * scale,
+                        config.cornerRadius.topRight.value * scale,
+                        config.cornerRadius.bottomRight.value * scale,
+                        config.cornerRadius.bottomLeft.value * scale,
+                    ]);
+                    ctx.fill();
+                    break;
+                }
+                case CLAY_RENDER_COMMAND_TYPE_BORDER: {
+                    const config = renderCommand.renderData.border;
+                    const color = config.color;
+                    const rgba = `rgba(${color.r.value}, ${color.g.value}, ${color.b.value}, ${color.a.value / 255})`;
+                    const left = config.width.left.value * scale;
+                    const right = config.width.right.value * scale;
+                    const top = config.width.top.value * scale;
+                    const bottom = config.width.bottom.value * scale;
+                    ctx.fillStyle = rgba;
+                    if (top) ctx.fillRect(x, y, width, top);
+                    if (right) ctx.fillRect(x + width - right, y, right, height);
+                    if (bottom) ctx.fillRect(x, y + height - bottom, width, bottom);
+                    if (left) ctx.fillRect(x, y, left, height);
+                    break;
+                }
+                case CLAY_RENDER_COMMAND_TYPE_TEXT: {
+                    const config = renderCommand.renderData.text;
+                    const text = config.stringContents;
+                    const bytes = new Uint8Array(memoryDataView.buffer, text.chars.value, text.length.value);
+                    const fontFamily = fontsById[config.fontId.value] || fontsById[0];
+                    ctx.font = `${config.fontSize.value * GLOBAL_FONT_SCALING_FACTOR * scale}px ${fontFamily}`;
+                    ctx.fillStyle = `rgba(${config.textColor.r.value}, ${config.textColor.g.value}, ${config.textColor.b.value}, ${config.textColor.a.value / 255})`;
+                    ctx.textBaseline = 'middle';
+                    ctx.textAlign = 'left';
+                    ctx.fillText(textDecoder.decode(bytes), x, y + height / 2);
+                    break;
+                }
+                case CLAY_RENDER_COMMAND_TYPE_SCISSOR_START:
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.rect(x, y, width, height);
+                    ctx.clip();
+                    break;
+                case CLAY_RENDER_COMMAND_TYPE_SCISSOR_END:
+                    ctx.restore();
+                    break;
+                case CLAY_RENDER_COMMAND_TYPE_NONE:
+                case CLAY_RENDER_COMMAND_TYPE_IMAGE:
+                case CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_START:
+                case CLAY_RENDER_COMMAND_TYPE_OVERLAY_COLOR_END:
+                case CLAY_RENDER_COMMAND_TYPE_CUSTOM:
+                    break;
+            }
+        }
+    }
+
+    function downloadSnapshot() {
+        if (snapshotStarted || !instance.exports.IsWindowMainSnapshotFrame()) {
+            return;
+        }
+        snapshotStarted = true;
+
+        const boundsAddress = scratchSpaceAddress + 16;
+        if (!instance.exports.GetWindowMainBounds(boundsAddress)) {
+            console.error("Could not find Window_Main bounds for the PNG download.");
+            instance.exports.CompleteWindowMainSnapshot();
+            snapshotStarted = false;
+            return;
+        }
+
+        const scale = window.devicePixelRatio;
+        const x = memoryDataView.getFloat32(boundsAddress, true);
+        const y = memoryDataView.getFloat32(boundsAddress + 4, true);
+        const width = memoryDataView.getFloat32(boundsAddress + 8, true);
+        const height = memoryDataView.getFloat32(boundsAddress + 12, true);
+        const left = Math.max(0, Math.floor(x * scale));
+        const top = Math.max(0, Math.floor(y * scale));
+        const right = Math.min(window.canvasRoot.width, Math.ceil((x + width) * scale));
+        const bottom = Math.min(window.canvasRoot.height, Math.ceil((y + height) * scale));
+        const cropWidth = right - left;
+        const cropHeight = bottom - top;
+
+        if (cropWidth <= 0 || cropHeight <= 0) {
+            console.error("Window_Main has empty bounds; PNG download was skipped.");
+            instance.exports.CompleteWindowMainSnapshot();
+            snapshotStarted = false;
+            return;
+        }
+
+        const pngCanvas = document.createElement("canvas");
+        pngCanvas.width = cropWidth;
+        pngCanvas.height = cropHeight;
+        pngCanvas.getContext("2d").drawImage(
+            window.canvasRoot,
+            left,
+            top,
+            cropWidth,
+            cropHeight,
+            0,
+            0,
+            cropWidth,
+            cropHeight
+        );
+        pngCanvas.toBlob(blob => {
+            if (!blob) {
+                console.error("The browser could not encode Window_Main as a PNG.");
+                instance.exports.CompleteWindowMainSnapshot();
+                snapshotStarted = false;
+                return;
+            }
+
+            const downloadUrl = URL.createObjectURL(blob);
+            const downloadLink = document.createElement("a");
+            downloadLink.href = downloadUrl;
+            downloadLink.download = "window-main.png";
+            document.body.appendChild(downloadLink);
+            downloadLink.click();
+            downloadLink.remove();
+            setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+            instance.exports.CompleteWindowMainSnapshot();
+            snapshotStarted = false;
+        }, "image/png");
+    }
+
+    function renderLoop(currentTime) {
+        const elapsed = currentTime - previousFrameTime;
+        previousFrameTime = currentTime;
+        instance.exports.UpdateDrawFrame(scratchSpaceAddress, window.innerWidth, window.innerHeight, window.mouseWheelXThisFrame, window.mouseWheelYThisFrame, window.mousePositionXThisFrame, window.mousePositionYThisFrame, window.touchDown, window.mouseDown, elapsed / 1000);
+        renderLoopCanvas();
+        downloadSnapshot();
+        requestAnimationFrame(renderLoop);
+        window.mouseDown = false;
+    }
+    init();
+</script>
+
+<body>
+</body>
+
+</html>
