@@ -1,6 +1,7 @@
 #include "../binder.h"
 #include "blockControlUtility.h"
 
+/* Clamp a control count to an available array capacity. */
 size_t ClampCount(int count, size_t maxCount) {
     if (count <= 0) {
         return 0;
@@ -8,9 +9,10 @@ size_t ClampCount(int count, size_t maxCount) {
     return (size_t)count > maxCount ? maxCount : (size_t)count;
 }
 
-BlockControlType GetActiveControlKind(
+/* Find the first active root control kind, or return the supplied fallback. */
+BlockCtrlType GetActiveControlKind(
     const TabModel *tab,
-    BlockControlType emptyKind
+    BlockCtrlType emptyKind
 ) {
     if (tab->size_row > 0) {
         return BLOCK_CONTROL_ROW;
@@ -24,7 +26,8 @@ BlockControlType GetActiveControlKind(
     return emptyKind;
 }
 
-size_t GetControlCount(const TabModel *tab, BlockControlType kind) {
+/* Return the bounded number of controls of the requested kind. */
+size_t GetControlCount(const TabModel *tab, BlockCtrlType kind) {
     switch (kind) {
         case BLOCK_CONTROL_COLUMN: return ClampCount(tab->size_col, MAX_COL);
         case BLOCK_CONTROL_ROW: return ClampCount(tab->size_row, MAX_ROW);
@@ -36,10 +39,11 @@ size_t GetControlCount(const TabModel *tab, BlockControlType kind) {
     return 0;
 }
 
+/* Resolve a node's valid child kind and child count. */
 bool GetControlChildList(
-    BlockControlNode parent,
-    BlockControlType emptyKind,
-    BlockControlType *kind,
+    BlockCtrlNode parent,
+    BlockCtrlType emptyKind,
+    BlockCtrlType *kind,
     size_t *count
 ) {
     *kind = BLOCK_CONTROL_NONE;
@@ -78,11 +82,12 @@ bool GetControlChildList(
     return false;
 }
 
-bool GetControlChild(
-    BlockControlNode parent,
-    BlockControlType childKind,
+/* Resolve one child node beneath a root, row, or column. */
+bool GetCtrlChild(
+    BlockCtrlNode parent,
+    BlockCtrlType childKind,
     size_t index,
-    BlockControlNode *child
+    BlockCtrlNode *child
 ) {
     child->selType = childKind;
     switch (parent.selType) {
@@ -127,8 +132,9 @@ bool GetControlChild(
     return false;
 }
 
-bool GetSelectedSizeTarget(
-    BlockControlNode node,
+/* Return sizing-field pointers for a supported control node. */
+bool GetSelSizing(
+    BlockCtrlNode node,
     float **dynamic,
     int **fixed
 ) {

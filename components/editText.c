@@ -2,6 +2,7 @@
 
 static EditTextState *focusedEditText;
 
+/* Return the length of a bounded, null-terminated UTF-8 string. */
 static size_t EditText_Length(const char *text, size_t capacity) {
     size_t length = 0;
     while (length < capacity && text[length] != '\0') {
@@ -10,6 +11,7 @@ static size_t EditText_Length(const char *text, size_t capacity) {
     return length;
 }
 
+/* Move a cursor index back to the start of the previous UTF-8 character. */
 static size_t EditText_PreviousCharacter(const char *text, size_t position) {
     if (position == 0) {
         return 0;
@@ -21,6 +23,7 @@ static size_t EditText_PreviousCharacter(const char *text, size_t position) {
     return position;
 }
 
+/* Move a cursor index forward to the start of the next UTF-8 character. */
 static size_t EditText_NextCharacter(const char *text, size_t length, size_t position) {
     if (position >= length) {
         return length;
@@ -32,6 +35,7 @@ static size_t EditText_NextCharacter(const char *text, size_t length, size_t pos
     return position;
 }
 
+/* Delete a range and shift the remaining text to the start position. */
 static void EditText_DeleteRange(char *text, size_t length, size_t start, size_t end) {
     size_t destination = start;
     for (size_t source = end; source <= length; source++) {
@@ -39,6 +43,7 @@ static void EditText_DeleteRange(char *text, size_t length, size_t start, size_t
     }
 }
 
+/* Focus an edit field when its rendered element receives a pointer press. */
 static void EditText_OnHover(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData) {
     (void)elementId;
     if (pointerInfo.state == CLAY_POINTER_DATA_PRESSED_THIS_FRAME) {
@@ -46,6 +51,7 @@ static void EditText_OnHover(Clay_ElementId elementId, Clay_PointerData pointerI
     }
 }
 
+/* Render editable text with focus styling and a visible cursor. */
 void EditText(EditTextState *state, Clay_TextElementConfig cfg, Clay_Sizing layout_sizing) {
     if (state == NULL || state->value == NULL || state->capacity == 0) {
         return;
@@ -98,6 +104,7 @@ void EditText(EditTextState *state, Clay_TextElementConfig cfg, Clay_Sizing layo
 }
 
 CLAY_WASM_EXPORT("EditText_HandleKey")
+/* Apply text insertion, deletion, and cursor commands to the focused field. */
 void EditText_HandleKey(uint32_t codePoint) {
     if (focusedEditText == NULL || focusedEditText->value == NULL || focusedEditText->capacity == 0) {
         return;
@@ -202,11 +209,13 @@ void EditText_HandleKey(uint32_t codePoint) {
 }
 
 CLAY_WASM_EXPORT("EditText_Blur")
+/* Remove focus from the active edit field. */
 void EditText_Blur(void) {
     focusedEditText = NULL;
 }
 
 CLAY_WASM_EXPORT("EditText_GetValuePointer")
+/* Export the address of the focused field value to WebAssembly. */
 uint32_t EditText_GetValuePointer(void) {
     if (focusedEditText == NULL || focusedEditText->value == NULL || focusedEditText->capacity == 0) {
         return 0;
@@ -215,6 +224,7 @@ uint32_t EditText_GetValuePointer(void) {
 }
 
 CLAY_WASM_EXPORT("EditText_GetValueLength")
+/* Export the byte length of the focused field value to WebAssembly. */
 uint32_t EditText_GetValueLength(void) {
     if (focusedEditText == NULL || focusedEditText->value == NULL || focusedEditText->capacity == 0) {
         return 0;

@@ -1,5 +1,6 @@
 #include "../binder.h"
 
+/* Copy an initial Clay string into an edit-text buffer before first render. */
 static void InitEditText(
     EditTextState *state,
     char *buffer,
@@ -26,6 +27,7 @@ static void InitEditText(
     state->cursorPosition = length;
 }
 
+/* Render blocks stored directly in an array. */
 void Create_Unt(BlockUnt data[MAX_UNT], size_t size_unt){
     Clay_TextElementConfig content_cfg = CLAY_TEXT_CONFIG({ .fontSize = MARGIN_STD * 3, .textColor = { 0, 0, 0, 255 } });
     Clay_TextElementConfig title_cfg   = CLAY_TEXT_CONFIG({ .fontSize = MARGIN_STD * 4, .textColor = { 0, 0, 0, 255 } });
@@ -87,6 +89,7 @@ void Create_Unt(BlockUnt data[MAX_UNT], size_t size_unt){
     }
 }
 
+/* Render columns stored directly in an array. */
 void Create_Col(BlockCol data[MAX_COL], size_t size_col){
     for (size_t i = 0; i < size_col; i++){
         Clay_LayoutConfig container_cfg = {
@@ -130,6 +133,7 @@ void Create_Col(BlockCol data[MAX_COL], size_t size_col){
     
 }
 
+/* Render pointer-backed columns used by nested rows. */
 void Create_Col_Ptr(BlockCol *data[MAX_COL], size_t size_col){
     for (size_t i = 0; i < size_col; i++){
         Clay_LayoutConfig container_cfg = {
@@ -173,6 +177,7 @@ void Create_Col_Ptr(BlockCol *data[MAX_COL], size_t size_col){
     
 }
 
+/* Render rows stored directly in an array. */
 void Create_Row(BlockRow data[MAX_ROW], size_t size_row){
     for (size_t j = 0; j < size_row; j++){
         Clay_LayoutConfig container_cfg = {
@@ -215,6 +220,7 @@ void Create_Row(BlockRow data[MAX_ROW], size_t size_row){
     }
 }
 
+/* Render pointer-backed rows used by nested columns. */
 void Create_Row_Ptr(BlockRow *data[MAX_ROW], size_t size_row){
     for (size_t j = 0; j < size_row; j++){
         Clay_LayoutConfig container_cfg = {
@@ -257,6 +263,7 @@ void Create_Row_Ptr(BlockRow *data[MAX_ROW], size_t size_row){
     }
 }
 
+/* Render the top-level layout for one note tab. */
 void Note_Layout(TabModel *tab){
     Clay_LayoutConfig container_cfg = {
         .sizing  = { CLAY_SIZING_GROW(), CLAY_SIZING_GROW() },

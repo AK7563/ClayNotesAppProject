@@ -12,20 +12,19 @@ void CloseOverlay     (Clay_ElementId elementId, Clay_PointerData pointerInfo, v
 void AddColumn        (Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData);
 static void AddRow(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData);
 static void AddBlock(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData);
-static bool GetControlParentAt(size_t depth, BlockControlNode *parent);
-static bool GetSelectedControlAt(size_t depth, BlockControlNode *selected);
-static bool GetDeepestSelectedControl(BlockControlNode *selected);
-static void SetBlockControlMessage(const char *message);
+static bool GetCtrlParent(size_t depth, BlockCtrlNode *parent);
+static bool GetSelCtrl(size_t depth, BlockCtrlNode *selected);
+static bool GetDeepestSelectedControl(BlockCtrlNode *selected);
+static void SetCtrlMessage(const char *message);
 static BlockRow *AllocateStoredRows(size_t count);
 static BlockCol *AllocateStoredColumns(size_t count);
 static void SelectChildControl(size_t parentDepth, size_t childIndex);
 static void SelectSizeTarget(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData);
-static void SelCtrlType(BlockControlType kind);
+static void SelCtrlType(BlockCtrlType kind);
 static void SelectControlDropdownItem(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData);
 static void CloseControlDropdowns(void);
-static void SyncSizeEditor(BlockControlNode node);
+static void SyncSizeEditor(BlockCtrlNode node);
 static void SetBlockSize(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData);
-static void BlockControlButton(Clay_String label, void (*onClick)(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData), void *userData);
 static bool BackupRootRows(size_t tabIndex, TabModel *tab);
 static bool BackupRootColumns(size_t tabIndex, TabModel *tab);
 void OpenOverlay(OverlayModel model);
@@ -49,9 +48,9 @@ static EditTextState editTabNameState = {
     .capacity = sizeof(editTabNameBuffer)
 };
 static size_t selectedControlChild[MAX_BLOCK_CONTROL_DEPTH];
-static BlockControlType emptyTabControlKind = BLOCK_CONTROL_BLOCK;
-static BlockControlNode blockSizeTarget = { .selType = BLOCK_CONTROL_NONE };
-static BlockControlType lastSizeEditorKind = BLOCK_CONTROL_NONE;
+static BlockCtrlType emptyTabControlKind = BLOCK_CONTROL_BLOCK;
+static BlockCtrlNode blockSizeTarget = { .selType = BLOCK_CONTROL_NONE };
+static BlockCtrlType lastSizeEditorKind = BLOCK_CONTROL_NONE;
 static void *lastSizeEditorTarget;
 static char blockControlMessage[128];
 static char blockSelectionLabels[MAX_BLOCK_CONTROL_DEPTH][64];
@@ -136,6 +135,7 @@ OverlayModel overlay;
 
 #pragma region Tab Control
 
+/* Move a tab model and its callbacks to a new index. */
 static void MoveTab(int destIdx, int srcIdx) {
     TabNoteModel *dest = &notes[destIdx];
     TabNoteModel *src = &notes[srcIdx];
@@ -177,6 +177,7 @@ static void MoveTab(int destIdx, int srcIdx) {
     }
 }
 
+/* Save the current root row layout before replacing a tab model. */
 static bool BackupRootRows(size_t tabIndex, TabModel *tab) {
     size_t base = MAX_ROW + tabRowBackupCount[tabIndex];
     if (base + MAX_ROW > 255) {
@@ -217,6 +218,7 @@ static bool BackupRootRows(size_t tabIndex, TabModel *tab) {
     return true;
 }
 
+/* Save the current root column layout before replacing a tab model. */
 static bool BackupRootColumns(size_t tabIndex, TabModel *tab) {
     size_t base = tabColumnBackupCount[tabIndex];
     if (base + MAX_COL > 255) {
@@ -259,6 +261,7 @@ static bool BackupRootColumns(size_t tabIndex, TabModel *tab) {
 
 #pragma region Click Listeners
 
+/* Select the tab identified by the pointer callback argument. */
 void OnTabClicked(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     if (pointerInfo.state == CLAY_POINTER_DATA_PRESSED_THIS_FRAME){
         tab_idx = (uint8_t)(intptr_t)userData;
@@ -270,10 +273,11 @@ void OnTabClicked(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *
         lastSizeEditorKind = BLOCK_CONTROL_NONE;
         lastSizeEditorTarget = NULL;
         EditText_Blur();
-        SetBlockControlMessage("");
+        SetCtrlMessage("");
     }
 }
 
+/* Remove a tab and rebase the remaining tab models. */
 void CloseTab(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     if (pointerInfo.state == CLAY_POINTER_DATA_PRESSED_THIS_FRAME){
         int idx = (int)(intptr_t)userData;
@@ -308,6 +312,7 @@ void CloseTab(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *user
     }
 }
 
+/* Confirm that a tab close pointer event is fresh, then close it. */
 void OnCloseTabClicked(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     if (pointerInfo.state == CLAY_POINTER_DATA_PRESSED_THIS_FRAME){
         int idx = (int)(intptr_t)userData;
@@ -322,6 +327,7 @@ void OnCloseTabClicked(Clay_ElementId elementId, Clay_PointerData pointerInfo, v
     }
 }
 
+/* Insert a new note tab at the add-tab position. */
 void OnAddTabClicked(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     if (pointerInfo.state == CLAY_POINTER_DATA_PRESSED_THIS_FRAME){
         for (size_t k = 0; k < MAX_TAB; k++){
@@ -408,19 +414,21 @@ void OnAddTabClicked(Clay_ElementId elementId, Clay_PointerData pointerInfo, voi
                 lastSizeEditorTarget = NULL;
                 emptyTabControlKind = BLOCK_CONTROL_BLOCK;
                 EditText_Blur();
-                SetBlockControlMessage("");
+                SetCtrlMessage("");
                 break;
             }
         }
     }
 }
 
+/* Toggle the application side menu. */
 void OnMenuClicked(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     if (pointerInfo.state == CLAY_POINTER_DATA_PRESSED_THIS_FRAME){
         notes[tab_idx].menu.isMenuOpen = !notes[tab_idx].menu.isMenuOpen;
     }
 }
 
+/* Enter print/snapshot mode for the main window. */
 void OnPrintClicked(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     if (pointerInfo.state == CLAY_POINTER_DATA_PRESSED_THIS_FRAME){
         notes[tab_idx].menu.isMenuOpen = false;
@@ -428,6 +436,7 @@ void OnPrintClicked(Clay_ElementId elementId, Clay_PointerData pointerInfo, void
     }
 }
 
+/* Open the tab-name editor for the selected tab. */
 void OpenEditTabName(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     if (pointerInfo.state == CLAY_POINTER_DATA_PRESSED_THIS_FRAME &&
         tab_idx < MAX_TAB && notes[tab_idx].onClick != NULL){
@@ -452,6 +461,7 @@ void OpenEditTabName(Clay_ElementId elementId, Clay_PointerData pointerInfo, voi
     }
 }
 
+/* Read the edit field and save it as the selected tab title. */
 void SaveEditTabName(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     if (pointerInfo.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME ||
         tab_idx >= MAX_TAB || notes[tab_idx].onClick == NULL){
@@ -483,6 +493,7 @@ void SaveEditTabName(Clay_ElementId elementId, Clay_PointerData pointerInfo, voi
 
 #pragma region Overlay Control
 
+/* Store an overlay model and mark the overlay as open. */
 void OpenOverlay(OverlayModel model){
     overlay = model;
     showOverlay = true;
@@ -490,6 +501,7 @@ void OpenOverlay(OverlayModel model){
     showSizeOverlay = false;
 }
 
+/* Render the shared modal frame and invoke overlay-specific content. */
 static void ShowModalFrame(float width, void (*overlayContent)(void)) {
     Clay_FloatingElementConfig floatCfg = {
         .attachTo = CLAY_ATTACH_TO_ROOT,
@@ -531,6 +543,7 @@ static void ShowModalFrame(float width, void (*overlayContent)(void)) {
     }
 }
 
+/* Dispatch rendering for the active overlay type. */
 static void ShowOverlayContent(void) {
     Clay_TextElementConfig titleConfig = CLAY_TEXT_CONFIG({
         .fontSize = 24,
@@ -559,10 +572,12 @@ static void ShowOverlayContent(void) {
     }
 }
 
+/* Render the overlay backdrop and frame when open. */
 static void ShowOverlay(void) {
     ShowModalFrame(0.25f, ShowOverlayContent);
 }
 
+/* Render the block-size controls and numeric editor. */
 static void ShowSizeOverlayContent(void) {
     Clay_TextElementConfig labelConfig = CLAY_TEXT_CONFIG({
         .fontSize = 20,
@@ -627,10 +642,12 @@ static void ShowSizeOverlayContent(void) {
     MainButton(CLAY_STRING("Cancel"), (Clay_Color)COLOR_DETAIL, CloseOverlay, NULL);
 }
 
+/* Open the size overlay with a fixed modal width. */
 static void ShowSizeOverlay(void) {
     ShowModalFrame(0.35f, ShowSizeOverlayContent);
 }
 
+/* Render the tab-name text field and save control. */
 static void ShowEditTabNameContent(void) {
     Clay_TextElementConfig titleConfig = CLAY_TEXT_CONFIG({
         .fontSize = 24,
@@ -659,10 +676,12 @@ static void ShowEditTabNameContent(void) {
     }
 }
 
+/* Open the tab-name overlay with a fixed modal width. */
 static void ShowEditTabName(void) {
     ShowModalFrame(0.25f, ShowEditTabNameContent);
 }
 
+/* Close the active overlay on pointer press. */
 void CloseOverlay(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     if (pointerInfo.state == CLAY_POINTER_DATA_PRESSED_THIS_FRAME){
         showOverlay = false;
@@ -677,6 +696,8 @@ void CloseOverlay(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *
 
 #pragma region Block Control
 
+/* Allocate persisted rows and initialize each row. */
+/* Allocate persisted rows and initialize each row. */
 static BlockRow *AllocateStoredRows(size_t count) {
     size_t base = MAX_ROW + tabRowBackupCount[tab_idx];
     if (count == 0 || base + count > 255) {
@@ -690,6 +711,7 @@ static BlockRow *AllocateStoredRows(size_t count) {
     return rows;
 }
 
+/* Allocate persisted columns and initialize each column. */
 static BlockCol *AllocateStoredColumns(size_t count) {
     size_t base = tabColumnBackupCount[tab_idx];
     if (count == 0 || base + count > 255) {
@@ -703,6 +725,7 @@ static BlockCol *AllocateStoredColumns(size_t count) {
     return columns;
 }
 
+/* Update the selected child index and clear deeper selections. */
 static void SelectChildControl(size_t parentDepth, size_t childIndex) {
     size_t childDepth = parentDepth + 1;
     if (childDepth >= MAX_BLOCK_CONTROL_DEPTH) {
@@ -719,6 +742,7 @@ static void SelectChildControl(size_t parentDepth, size_t childIndex) {
     EditText_Blur();
 }
 
+/* Open the size editor for a control selected in the rendered hierarchy. */
 static void SelectSizeTarget(
     Clay_ElementId elementId,
     Clay_PointerData pointerInfo,
@@ -733,9 +757,9 @@ static void SelectSizeTarget(
     if (encodedDepth <= 0) {
         return;
     }
-    BlockControlNode selected;
-    if (!GetSelectedControlAt((size_t)encodedDepth - 1, &selected)) {
-        SetBlockControlMessage("Selected size target is unavailable.");
+    BlockCtrlNode selected;
+    if (!GetSelCtrl((size_t)encodedDepth - 1, &selected)) {
+        SetCtrlMessage("Selected size target is unavailable.");
         return;
     }
     blockSizeTarget = selected;
@@ -747,18 +771,18 @@ static void SelectSizeTarget(
     showOverlay = false;
     showEditTabName = false;
     showSizeOverlay = true;
-    SetBlockControlMessage("");
+    SetCtrlMessage("");
 }
 
+/* Append a column to the selected row, converting blocks when needed. */
 static void AddColumnToSelectedRow(size_t depth) {
     if (depth + 1 >= MAX_BLOCK_CONTROL_DEPTH) {
-        SetBlockControlMessage("Maximum control depth reached.");
+        SetCtrlMessage("Maximum control depth reached.");
         return;
     }
-    BlockControlNode selected;
-    if (!GetSelectedControlAt(depth, &selected) ||
-        selected.selType != BLOCK_CONTROL_ROW) {
-        SetBlockControlMessage("Select a row before adding a column.");
+    BlockCtrlNode selected;
+    if (!GetSelCtrl(depth, &selected) || selected.selType != BLOCK_CONTROL_ROW) {
+        SetCtrlMessage("Select a row before adding a column.");
         return;
     }
 
@@ -766,11 +790,11 @@ static void AddColumnToSelectedRow(size_t depth) {
     size_t columnCount = ClampCount(row->size_col, MAX_COL);
     size_t blockCount = ClampCount(row->size_unt, MAX_UNT);
     if (row->size_col > 0 && row->size_unt > 0) {
-        SetBlockControlMessage("Selected row has conflicting children.");
+        SetCtrlMessage("Selected row has conflicting children.");
         return;
     }
     if (columnCount >= MAX_COL) {
-        SetBlockControlMessage("Column limit reached for this row.");
+        SetCtrlMessage("Column limit reached for this row.");
         return;
     }
 
@@ -778,7 +802,7 @@ static void AddColumnToSelectedRow(size_t depth) {
     size_t allocationCount = convertBlocks ? 2 : 1;
     BlockCol *columns = AllocateStoredColumns(allocationCount);
     if (columns == NULL) {
-        SetBlockControlMessage("Column storage is full.");
+        SetCtrlMessage("Column storage is full.");
         return;
     }
 
@@ -802,18 +826,19 @@ static void AddColumnToSelectedRow(size_t depth) {
     }
 
     SelectChildControl(depth, newColumnIndex);
-    SetBlockControlMessage("");
+    SetCtrlMessage("");
 }
 
+/* Append a row to the selected column, converting blocks when needed. */
 static void AddRowToSelectedColumn(size_t depth) {
     if (depth + 1 >= MAX_BLOCK_CONTROL_DEPTH) {
-        SetBlockControlMessage("Maximum control depth reached.");
+        SetCtrlMessage("Maximum control depth reached.");
         return;
     }
-    BlockControlNode selected;
-    if (!GetSelectedControlAt(depth, &selected) ||
+    BlockCtrlNode selected;
+    if (!GetSelCtrl(depth, &selected) ||
         selected.selType != BLOCK_CONTROL_COLUMN) {
-        SetBlockControlMessage("Select a column before adding a row.");
+        SetCtrlMessage("Select a column before adding a row.");
         return;
     }
 
@@ -821,11 +846,11 @@ static void AddRowToSelectedColumn(size_t depth) {
     size_t rowCount = ClampCount(column->size_row, MAX_ROW);
     size_t blockCount = ClampCount(column->size_unt, MAX_UNT);
     if (column->size_row > 0 && column->size_unt > 0) {
-        SetBlockControlMessage("Selected column has conflicting children.");
+        SetCtrlMessage("Selected column has conflicting children.");
         return;
     }
     if (rowCount >= MAX_ROW) {
-        SetBlockControlMessage("Row limit reached for this column.");
+        SetCtrlMessage("Row limit reached for this column.");
         return;
     }
 
@@ -833,7 +858,7 @@ static void AddRowToSelectedColumn(size_t depth) {
     size_t allocationCount = convertBlocks ? 2 : 1;
     BlockRow *rows = AllocateStoredRows(allocationCount);
     if (rows == NULL) {
-        SetBlockControlMessage("Row storage is full.");
+        SetCtrlMessage("Row storage is full.");
         return;
     }
 
@@ -857,19 +882,20 @@ static void AddRowToSelectedColumn(size_t depth) {
     }
 
     SelectChildControl(depth, newRowIndex);
-    SetBlockControlMessage("");
+    SetCtrlMessage("");
 }
 
+/* Append a block to the selected row or column, flattening nested content if needed. */
 static void AddBlockToSelectedContainer(size_t depth) {
     if (depth + 1 >= MAX_BLOCK_CONTROL_DEPTH) {
-        SetBlockControlMessage("Maximum control depth reached.");
+        SetCtrlMessage("Maximum control depth reached.");
         return;
     }
-    BlockControlNode selected;
-    if (!GetSelectedControlAt(depth, &selected) ||
+    BlockCtrlNode selected;
+    if (!GetSelCtrl(depth, &selected) ||
         (selected.selType != BLOCK_CONTROL_ROW &&
          selected.selType != BLOCK_CONTROL_COLUMN)) {
-        SetBlockControlMessage("Select a row or column before adding a block.");
+        SetCtrlMessage("Select a row or column before adding a block.");
         return;
     }
 
@@ -890,7 +916,7 @@ static void AddBlockToSelectedContainer(size_t depth) {
     }
 
     if (*childCount > 0 && *alternateCount > 0) {
-        SetBlockControlMessage("Selected container has conflicting children.");
+        SetCtrlMessage("Selected container has conflicting children.");
         return;
     }
     bool converting = *alternateCount > 0;
@@ -906,7 +932,7 @@ static void AddBlockToSelectedContainer(size_t depth) {
 
     count = ClampCount(*childCount, MAX_UNT);
     if (count >= MAX_UNT) {
-        SetBlockControlMessage(converting && totalCount > copiedCount
+        SetCtrlMessage(converting && totalCount > copiedCount
             ? "Flattened blocks; some exceeded capacity."
             : "Block limit reached for this container.");
         SelectChildControl(depth, count - 1);
@@ -917,12 +943,13 @@ static void AddBlockToSelectedContainer(size_t depth) {
     *childCount = (int)(count + 1);
     SelectChildControl(depth, count);
     if (converting && totalCount > copiedCount) {
-        SetBlockControlMessage("Flattened blocks; some exceeded capacity.");
+        SetCtrlMessage("Flattened blocks; some exceeded capacity.");
     } else {
-        SetBlockControlMessage("");
+        SetCtrlMessage("");
     }
 }
 
+/* Handle the add-column action at the root or nested target depth. */
 void AddColumn(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     (void)elementId;
     if (pointerInfo.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME ||
@@ -936,29 +963,29 @@ void AddColumn(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *use
     }
 
     TabModel *tab = &notes[tab_idx].tab;
-    BlockControlType kind = GetActiveControlKind(tab, emptyTabControlKind);
+    BlockCtrlType kind = GetActiveControlKind(tab, emptyTabControlKind);
     if (kind == BLOCK_CONTROL_COLUMN) {
         size_t count = ClampCount(tab->size_col, MAX_COL);
         if (count >= MAX_COL) {
-            SetBlockControlMessage("Column limit reached.");
+            SetCtrlMessage("Column limit reached.");
             return;
         }
         InitializeColumn(&tab->collumn[count], "New Column");
         tab->size_col = (int)(count + 1);
         SelCtrlType(BLOCK_CONTROL_COLUMN);
         selectedControlChild[0] = count;
-        SetBlockControlMessage("");
+        SetCtrlMessage("");
         return;
     }
 
     if (kind == BLOCK_CONTROL_ROW) {
         size_t rowCount = ClampCount(tab->size_row, MAX_ROW);
         if (rowCount == 0 || MAX_COL < 2) {
-            SetBlockControlMessage("Cannot add a column here.");
+            SetCtrlMessage("Cannot add a column here.");
             return;
         }
         if (!BackupRootColumns(tab_idx, tab)) {
-            SetBlockControlMessage("Column conversion storage is full.");
+            SetCtrlMessage("Column conversion storage is full.");
             return;
         }
         BlockCol wrapper = { .size_row = (int)rowCount };
@@ -973,7 +1000,7 @@ void AddColumn(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *use
         tab->size_col = 2;
         SelCtrlType(BLOCK_CONTROL_COLUMN);
         selectedControlChild[0] = 1;
-        SetBlockControlMessage("");
+        SetCtrlMessage("");
         return;
     }
 
@@ -992,9 +1019,10 @@ void AddColumn(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *use
     tab->size_col = 2;
     SelCtrlType(BLOCK_CONTROL_COLUMN);
     selectedControlChild[0] = 1;
-    SetBlockControlMessage("");
+    SetCtrlMessage("");
 }
 
+/* Handle the add-row action at the root or nested target depth. */
 static void AddRow(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     (void)elementId;
     if (pointerInfo.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME ||
@@ -1008,29 +1036,29 @@ static void AddRow(Clay_ElementId elementId, Clay_PointerData pointerInfo, void 
     }
 
     TabModel *tab = &notes[tab_idx].tab;
-    BlockControlType kind = GetActiveControlKind(tab, emptyTabControlKind);
+    BlockCtrlType kind = GetActiveControlKind(tab, emptyTabControlKind);
     if (kind == BLOCK_CONTROL_ROW) {
         size_t count = ClampCount(tab->size_row, MAX_ROW);
         if (count >= MAX_ROW) {
-            SetBlockControlMessage("Row limit reached.");
+            SetCtrlMessage("Row limit reached.");
             return;
         }
         InitializeRow(&tab->row[count], "New Row");
         tab->size_row = (int)(count + 1);
         SelCtrlType(BLOCK_CONTROL_ROW);
         selectedControlChild[0] = count;
-        SetBlockControlMessage("");
+        SetCtrlMessage("");
         return;
     }
 
     if (kind == BLOCK_CONTROL_COLUMN) {
         size_t columnCount = ClampCount(tab->size_col, MAX_COL);
         if (columnCount == 0 || MAX_ROW < 2) {
-            SetBlockControlMessage("Cannot add a row here.");
+            SetCtrlMessage("Cannot add a row here.");
             return;
         }
         if (!BackupRootRows(tab_idx, tab)) {
-            SetBlockControlMessage("Row conversion storage is full.");
+            SetCtrlMessage("Row conversion storage is full.");
             return;
         }
         BlockRow wrapper = { .size_col = (int)columnCount };
@@ -1045,7 +1073,7 @@ static void AddRow(Clay_ElementId elementId, Clay_PointerData pointerInfo, void 
         tab->size_row = 2;
         SelCtrlType(BLOCK_CONTROL_ROW);
         selectedControlChild[0] = 1;
-        SetBlockControlMessage("");
+        SetCtrlMessage("");
         return;
     }
 
@@ -1064,9 +1092,10 @@ static void AddRow(Clay_ElementId elementId, Clay_PointerData pointerInfo, void 
     tab->size_row = 2;
     SelCtrlType(BLOCK_CONTROL_ROW);
     selectedControlChild[0] = 1;
-    SetBlockControlMessage("");
+    SetCtrlMessage("");
 }
 
+/* Handle the add-block action at the root or nested target depth. */
 static void AddBlock(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData){
     (void)elementId;
     if (pointerInfo.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME ||
@@ -1080,7 +1109,7 @@ static void AddBlock(Clay_ElementId elementId, Clay_PointerData pointerInfo, voi
     }
 
     TabModel *tab = &notes[tab_idx].tab;
-    BlockControlType kind = GetActiveControlKind(tab, emptyTabControlKind);
+    BlockCtrlType kind = GetActiveControlKind(tab, emptyTabControlKind);
     if (kind != BLOCK_CONTROL_BLOCK) {
         BlockUnt flattened[MAX_UNT] = {0};
         size_t copiedCount = 0;
@@ -1093,16 +1122,16 @@ static void AddBlock(Clay_ElementId elementId, Clay_PointerData pointerInfo, voi
         tab->size_row = 0;
         tab->size_unt = (int)copiedCount;
         if (totalCount > copiedCount) {
-            SetBlockControlMessage("Flattened blocks; some exceeded capacity.");
+            SetCtrlMessage("Flattened blocks; some exceeded capacity.");
         } else {
-            SetBlockControlMessage("");
+            SetCtrlMessage("");
         }
     }
 
     size_t count = ClampCount(tab->size_unt, MAX_UNT);
     if (count >= MAX_UNT) {
         if (blockControlMessage[0] == '\0') {
-            SetBlockControlMessage("Block limit reached.");
+            SetCtrlMessage("Block limit reached.");
         }
         SelCtrlType(BLOCK_CONTROL_BLOCK);
         selectedControlChild[0] = count > 0 ? count - 1 : 0;
@@ -1113,15 +1142,16 @@ static void AddBlock(Clay_ElementId elementId, Clay_PointerData pointerInfo, voi
     SelCtrlType(BLOCK_CONTROL_BLOCK);
     selectedControlChild[0] = count;
     if (blockControlMessage[0] == '\0') {
-        SetBlockControlMessage("");
+        SetCtrlMessage("");
     }
 }
 
-static bool GetControlParentAt(size_t depth, BlockControlNode *parent) {
+/* Resolve the parent control node at a given navigation depth. */
+static bool GetCtrlParent(size_t depth, BlockCtrlNode *parent) {
     parent->selType = BLOCK_CONTROL_ROOT;
     parent->value.tab = &notes[tab_idx].tab;
     for (size_t level = 0; level < depth; level++) {
-        BlockControlType childKind;
+        BlockCtrlType childKind;
         size_t count;
         if (!GetControlChildList(*parent, emptyTabControlKind, &childKind, &count) || count == 0) {
             return false;
@@ -1129,8 +1159,8 @@ static bool GetControlParentAt(size_t depth, BlockControlNode *parent) {
         if (selectedControlChild[level] >= count) {
             selectedControlChild[level] = count - 1;
         }
-        BlockControlNode child;
-        if (!GetControlChild(*parent, childKind, selectedControlChild[level], &child) ||
+        BlockCtrlNode child;
+        if (!GetCtrlChild(*parent, childKind, selectedControlChild[level], &child) ||
             child.selType == BLOCK_CONTROL_BLOCK) {
             return false;
         }
@@ -1139,13 +1169,13 @@ static bool GetControlParentAt(size_t depth, BlockControlNode *parent) {
     return true;
 }
 
-static bool GetSelectedControlAt(size_t depth, BlockControlNode *selected) {
-    BlockControlNode parent;
-    if (depth >= MAX_BLOCK_CONTROL_DEPTH ||
-        !GetControlParentAt(depth, &parent)) {
+/* Resolve the selected control node at a navigation depth. */
+static bool GetSelCtrl(size_t depth, BlockCtrlNode *selected) {
+    BlockCtrlNode parent;
+    if (depth >= MAX_BLOCK_CONTROL_DEPTH || !GetCtrlParent(depth, &parent)) {
         return false;
     }
-    BlockControlType childKind;
+    BlockCtrlType childKind;
     size_t count;
     if (!GetControlChildList(parent, emptyTabControlKind, &childKind, &count) || count == 0) {
         return false;
@@ -1153,16 +1183,17 @@ static bool GetSelectedControlAt(size_t depth, BlockControlNode *selected) {
     if (selectedControlChild[depth] >= count) {
         selectedControlChild[depth] = count - 1;
     }
-    return GetControlChild(parent, childKind, selectedControlChild[depth], selected);
+    return GetCtrlChild(parent, childKind, selectedControlChild[depth], selected);
 }
 
-static bool GetDeepestSelectedControl(BlockControlNode *selected) {
-    BlockControlNode parent = {
+/* Resolve the deepest currently valid selected control. */
+static bool GetDeepestSelectedControl(BlockCtrlNode *selected) {
+    BlockCtrlNode parent = {
         .selType = BLOCK_CONTROL_ROOT,
         .value.tab = &notes[tab_idx].tab
     };
     for (size_t depth = 0; depth < MAX_BLOCK_CONTROL_DEPTH; depth++) {
-        BlockControlType childKind;
+        BlockCtrlType childKind;
         size_t count;
         if (!GetControlChildList(parent, emptyTabControlKind, &childKind, &count) || count == 0) {
             return false;
@@ -1170,7 +1201,7 @@ static bool GetDeepestSelectedControl(BlockControlNode *selected) {
         if (selectedControlChild[depth] >= count) {
             selectedControlChild[depth] = count - 1;
         }
-        if (!GetControlChild(parent, childKind, selectedControlChild[depth], selected)) {
+        if (!GetCtrlChild(parent, childKind, selectedControlChild[depth], selected)) {
             return false;
         }
         if (selected->selType == BLOCK_CONTROL_BLOCK) {
@@ -1184,7 +1215,8 @@ static bool GetDeepestSelectedControl(BlockControlNode *selected) {
     return selected->selType != BLOCK_CONTROL_NONE;
 }
 
-static void SetBlockControlMessage(const char *message) {
+/* Replace the control-panel status message. */
+static void SetCtrlMessage(const char *message) {
     size_t i = 0;
     while (message[i] != '\0' && i + 1 < sizeof(blockControlMessage)) {
         blockControlMessage[i] = message[i];
@@ -1193,7 +1225,8 @@ static void SetBlockControlMessage(const char *message) {
     blockControlMessage[i] = '\0';
 }
 
-static void SelCtrlType(BlockControlType kind) {
+/* Set the active control kind and reset nested selections. */
+static void SelCtrlType(BlockCtrlType kind) {
     emptyTabControlKind = kind;
     CloseControlDropdowns();
     for (size_t i = 0; i < MAX_BLOCK_CONTROL_DEPTH; i++) {
@@ -1205,12 +1238,14 @@ static void SelCtrlType(BlockControlType kind) {
     EditText_Blur();
 }
 
+/* Close every level of the block-control dropdown hierarchy. */
 static void CloseControlDropdowns(void) {
     for (size_t depth = 0; depth < MAX_BLOCK_CONTROL_DEPTH; depth++) {
         blockControlDropdowns[depth].show = false;
     }
 }
 
+/* Apply a child selection chosen from a control dropdown. */
 static void SelectControlDropdownItem(
     Clay_ElementId elementId,
     Clay_PointerData pointerInfo,
@@ -1232,11 +1267,11 @@ static void SelectControlDropdownItem(
         return;
     }
 
-    BlockControlNode parent;
-    if (!GetControlParentAt(depth, &parent)) {
+    BlockCtrlNode parent;
+    if (!GetCtrlParent(depth, &parent)) {
         return;
     }
-    BlockControlType kind;
+    BlockCtrlType kind;
     size_t count;
     if (!GetControlChildList(parent, emptyTabControlKind, &kind, &count)) {
         return;
@@ -1254,10 +1289,11 @@ static void SelectControlDropdownItem(
     lastSizeEditorKind = BLOCK_CONTROL_NONE;
     lastSizeEditorTarget = NULL;
     EditText_Blur();
-    SetBlockControlMessage("");
+    SetCtrlMessage("");
 }
 
-static void SyncSizeEditor(BlockControlNode node) {
+/* Copy a selected control's current size into the size text field. */
+static void SyncSizeEditor(BlockCtrlNode node) {
     void *target = NULL;
     switch (node.selType) {
         case BLOCK_CONTROL_COLUMN: target = node.value.col; break;
@@ -1272,7 +1308,7 @@ static void SyncSizeEditor(BlockControlNode node) {
     float *dynamic = NULL;
     int *fixed = NULL;
     char value[32] = "0";
-    if (GetSelectedSizeTarget(node, &dynamic, &fixed)) {
+    if (GetSelSizing(node, &dynamic, &fixed)) {
         unsigned int displayed = *fixed > 0
             ? (unsigned int)*fixed
             : (unsigned int)(*dynamic * 100.0f + 0.5f);
@@ -1301,26 +1337,27 @@ static void SyncSizeEditor(BlockControlNode node) {
     lastSizeEditorTarget = target;
 }
 
+/* Parse and apply the grow, dynamic, or fixed size entered by the user. */
 static void SetBlockSize(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData) {
     (void)elementId;
     if (pointerInfo.state != CLAY_POINTER_DATA_PRESSED_THIS_FRAME ||
         tab_idx >= MAX_TAB || notes[tab_idx].onClick == NULL) {
         return;
     }
-    BlockControlNode selected = blockSizeTarget;
+    BlockCtrlNode selected = blockSizeTarget;
     float *dynamic = NULL;
     int *fixed = NULL;
     if ((selected.selType == BLOCK_CONTROL_NONE &&
          !GetDeepestSelectedControl(&selected)) ||
-        !GetSelectedSizeTarget(selected, &dynamic, &fixed)) {
-        SetBlockControlMessage("Add an item before setting its size.");
+        !GetSelSizing(selected, &dynamic, &fixed)) {
+        SetCtrlMessage("Add an item before setting its size.");
         return;
     }
     intptr_t mode = (intptr_t)userData;
     if (mode == 0) {
         *dynamic = 0.0f;
         *fixed = 0;
-        SetBlockControlMessage("Size set to Grow.");
+        SetCtrlMessage("Size set to Grow.");
         showSizeOverlay = false;
         EditText_Blur();
         return;
@@ -1328,7 +1365,7 @@ static void SetBlockSize(Clay_ElementId elementId, Clay_PointerData pointerInfo,
     if (blockSizeBuffer[0] == '\0') {
         *dynamic = 0.0f;
         *fixed = 0;
-        SetBlockControlMessage("Empty size set to Grow.");
+        SetCtrlMessage("Empty size set to Grow.");
         showSizeOverlay = false;
         EditText_Blur();
         return;
@@ -1338,7 +1375,7 @@ static void SetBlockSize(Clay_ElementId elementId, Clay_PointerData pointerInfo,
     if (!ParseControlNumber(blockSizeBuffer, mode == 1, &value) ||
         (mode == 1 && (value <= 0.0f || value > 100.0f)) ||
         (mode == 2 && (value < 1.0f || value > 1000000.0f))) {
-        SetBlockControlMessage(mode == 1
+        SetCtrlMessage(mode == 1
             ? "Enter a dynamic percent from 0 to 100."
             : "Enter a fixed size in pixels.");
         return;
@@ -1346,16 +1383,17 @@ static void SetBlockSize(Clay_ElementId elementId, Clay_PointerData pointerInfo,
     if (mode == 1) {
         *dynamic = value / 100.0f;
         *fixed = 0;
-        SetBlockControlMessage("Dynamic size applied.");
+        SetCtrlMessage("Dynamic size applied.");
     } else {
         *fixed = (int)value;
         *dynamic = 0.0f;
-        SetBlockControlMessage("Fixed size applied.");
+        SetCtrlMessage("Fixed size applied.");
     }
     showSizeOverlay = false;
     EditText_Blur();
 }
 
+/* Render the block hierarchy, add controls, dropdowns, and size action. */
 static void BlockControls(void){
     if (tab_idx >= MAX_TAB || notes[tab_idx].onClick == NULL) {
         return;
@@ -1373,11 +1411,11 @@ static void BlockControls(void){
         },
         .cornerRadius = CLAY_CORNER_RADIUS(PADDING_STD)
     }) {
-        BlockControlNode parent = {
+        BlockCtrlNode parent = {
             .selType = BLOCK_CONTROL_ROOT,
             .value.tab = &notes[tab_idx].tab
         };
-        BlockControlNode selected = { .selType = BLOCK_CONTROL_NONE };
+        BlockCtrlNode selected = { .selType = BLOCK_CONTROL_NONE };
 
         CLAY_AUTO_ID({
             .layout = {
@@ -1399,7 +1437,7 @@ static void BlockControls(void){
         }){}
 
         for (size_t depth = 0; depth < MAX_BLOCK_CONTROL_DEPTH; depth++) {
-            BlockControlType childKind;
+            BlockCtrlType childKind;
             size_t count;
             if (!GetControlChildList(parent, emptyTabControlKind, &childKind, &count) || count == 0) {
                 CLAY_TEXT(
@@ -1411,7 +1449,7 @@ static void BlockControls(void){
             if (selectedControlChild[depth] >= count) {
                 selectedControlChild[depth] = count - 1;
             }
-            if (!GetControlChild(parent, childKind, selectedControlChild[depth], &selected)) {
+            if (!GetCtrlChild(parent, childKind, selectedControlChild[depth], &selected)) {
                 CLAY_TEXT(CLAY_STRING("Selected item is unavailable."), labelConfig);
                 break;
             }
@@ -1541,6 +1579,7 @@ static void BlockControls(void){
 
 #pragma region Exports
 
+/* Begin a Clay frame and render tabs, overlays, and active content. */
 Clay_RenderCommandArray CreateLayout() {
 
     Clay_BeginLayout();
@@ -1569,11 +1608,13 @@ Clay_RenderCommandArray CreateLayout() {
 }
 
 CLAY_WASM_EXPORT("IsWindowMainSnapshotFrame")
+/* Report whether the current layout is preparing snapshot output. */
 bool IsWindowMainSnapshotFrame(void) {
     return snapshotFrame;
 }
 
 CLAY_WASM_EXPORT("GetWindowMainBounds")
+/* Export the rendered main-window bounds to WebAssembly memory. */
 bool GetWindowMainBounds(uint32_t outputAddress) {
     Clay_ElementData elementData = Clay_GetElementData(CLAY_ID("window_main_root"));
     if (!elementData.found) {
@@ -1589,6 +1630,7 @@ bool GetWindowMainBounds(uint32_t outputAddress) {
 }
 
 CLAY_WASM_EXPORT("CompleteWindowMainSnapshot")
+/* Exit snapshot mode after print output has been captured. */
 void CompleteWindowMainSnapshot(void) {
     if (tab_idx < MAX_TAB && notes[tab_idx].onClick != NULL) {
         notes[tab_idx].menu.isSnapShot = false;
@@ -1596,7 +1638,8 @@ void CompleteWindowMainSnapshot(void) {
     snapshotFrame = false;
 }
 
-CLAY_WASM_EXPORT("InitializeClay") void InitializeClay(
+CLAY_WASM_EXPORT("InitializeClay") /* Initialize Clay with an arena supplied by the WebAssembly host. */
+void InitializeClay(
     uint32_t arenaAddress, 
     float width, 
     float height
@@ -1605,7 +1648,9 @@ CLAY_WASM_EXPORT("InitializeClay") void InitializeClay(
     Clay_Initialize(*arena, (Clay_Dimensions){width, height}, (Clay_ErrorHandler){0});
 }
 
-CLAY_WASM_EXPORT("UpdateDrawFrame") Clay_RenderCommandArray UpdateDrawFrame(
+CLAY_WASM_EXPORT("UpdateDrawFrame")
+/* Update pointer, scroll, and layout state, then produce render commands. */
+Clay_RenderCommandArray UpdateDrawFrame(
     float width, 
     float height, 
     float mouseWheelX, 
@@ -1626,6 +1671,7 @@ CLAY_WASM_EXPORT("UpdateDrawFrame") Clay_RenderCommandArray UpdateDrawFrame(
 #pragma endregion
 
 
+/* Native entry point; the application is driven through exported Wasm functions. */
 int main() {
     return 0;
 }

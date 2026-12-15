@@ -1,5 +1,6 @@
 #include "../binder.h"
 
+/* Render the side menu when open, or its collapsed menu handle otherwise. */
 static void MakeSidebar(
     MenuState menuState
 ){
@@ -127,6 +128,7 @@ static void MakeSidebar(
     } 
 }
 
+/* Render the main application frame around tab content. */
 void WindowMain(
     void (children)(TabModel *),
     TabModel *tab,
@@ -161,6 +163,7 @@ void WindowMain(
     }
 }
 
+/* Render a titled panel with custom content in the side menu. */
 void WindowSide(
     void (child)(void),
     Clay_String title
@@ -199,6 +202,7 @@ void WindowSide(
     
 }
 
+/* Render the tab strip and selected tab, with snapshot mode special-cased. */
 void TabbedWindow(
     TabNoteModel tabs[],
     int tab_count,

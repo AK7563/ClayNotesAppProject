@@ -1,6 +1,7 @@
 #include "../binder.h"
 #include "tabUtility.h"
 
+/* Reconnect a copied block to the edit buffer stored in the destination block. */
 void CopyBlockText(BlockUnt *dest, const BlockUnt *src) {
     if (src->titleState.value == src->titleBuffer) {
         dest->titleState.value = dest->titleBuffer;
@@ -10,6 +11,7 @@ void CopyBlockText(BlockUnt *dest, const BlockUnt *src) {
     }
 }
 
+/* Reconnect all known edit-text buffers after copying a tab. */
 void CopyTabTexts(TabModel *dest, const TabModel *src) {
     for (size_t i = 0; i < MAX_UNT; i++) {
         CopyBlockText(&dest->block[i], &src->block[i]);
@@ -26,6 +28,7 @@ void CopyTabTexts(TabModel *dest, const TabModel *src) {
     }
 }
 
+/* Reconnect copied row-to-column pointers to the destination tab arrays. */
 void RebaseBlockRowColumns(
     BlockRow *row,
     const TabNoteModel *src,
@@ -49,6 +52,7 @@ void RebaseBlockRowColumns(
     }
 }
 
+/* Reconnect copied column-to-row pointers to the destination tab arrays. */
 void RebaseBlockColumnRows(
     BlockCol *column,
     const TabNoteModel *src,

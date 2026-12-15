@@ -1,6 +1,7 @@
 #include "numberUtility.h"
 #include "stringUtility.h"
 
+/* Parse digits with an optional decimal point into a positive float. */
 bool ParseControlNumber(const char *text, bool allowDecimal, float *result) {
     if (text == NULL || result == NULL) {
         return false;
@@ -37,6 +38,7 @@ bool ParseControlNumber(const char *text, bool allowDecimal, float *result) {
     return true;
 }
 
+/* Append a decimal number to an existing label buffer. */
 void AppendLabelNumber(char *output, size_t *length, size_t value) {
     char reversed[16];
     size_t digits = 0;

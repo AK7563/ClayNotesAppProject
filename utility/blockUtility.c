@@ -2,6 +2,7 @@
 #include "blockUtility.h"
 #include "stringUtility.h"
 
+/* Copy a block, keeping edit-text pointers connected to the destination block. */
 void CopyBlockValue(BlockUnt *dest, const BlockUnt *src) {
     *dest = *src;
     if (src->titleState.value == src->titleBuffer) {
@@ -12,6 +13,7 @@ void CopyBlockValue(BlockUnt *dest, const BlockUnt *src) {
     }
 }
 
+/* Initialize a block's model strings and clear its editable state. */
 void InitializeBlock(BlockUnt *block, const char *title, const char *content) {
     *block = (BlockUnt){0};
     block->title = (Clay_String){
@@ -26,16 +28,19 @@ void InitializeBlock(BlockUnt *block, const char *title, const char *content) {
     };
 }
 
+/* Initialize a column with one default block. */
 void InitializeColumn(BlockCol *column, const char *title) {
     *column = (BlockCol){ .size_unt = 1 };
     InitializeBlock(&column->block[0], title, "New Content");
 }
 
+/* Initialize a row with one default block. */
 void InitializeRow(BlockRow *row, const char *title) {
     *row = (BlockRow){ .size_unt = 1 };
     InitializeBlock(&row->block[0], title, "New Content");
 }
 
+/* Recursively collect blocks below a column. */
 static void GetColBlocks(
     const BlockCol *column,
     BlockUnt blocks[MAX_UNT],
@@ -44,6 +49,7 @@ static void GetColBlocks(
     size_t depth
 );
 
+/* Recursively collect blocks below a row. */
 static void GetRowBlocks(
     const BlockRow *row,
     BlockUnt blocks[MAX_UNT],
@@ -69,6 +75,7 @@ static void GetRowBlocks(
     }
 }
 
+/* Recursively collect blocks below a column. */
 static void GetColBlocks(
     const BlockCol *column,
     BlockUnt blocks[MAX_UNT],
@@ -94,6 +101,7 @@ static void GetColBlocks(
     }
 }
 
+/* Collect every block reachable from a tab. */
 void GetTabBlocks(
     const TabModel *tab,
     BlockUnt blocks[MAX_UNT],
@@ -119,8 +127,9 @@ void GetTabBlocks(
     }
 }
 
+/* Collect blocks reachable from a selected row or column. */
 void GetContainerBlocks(
-    BlockControlNode container,
+    BlockCtrlNode container,
     BlockUnt blocks[MAX_UNT],
     size_t *copiedCount,
     size_t *totalCount

@@ -4,6 +4,7 @@
 
 static DropDownModel *activeDropDownModel;
 
+/* Toggle a dropdown from pointer press and close any other open dropdown. */
 static void OnDropDownClick(
     Clay_ElementId elementId,
     Clay_PointerData pointerInfo,
@@ -26,6 +27,7 @@ static void OnDropDownClick(
     activeDropDownModel = model;
 }
 
+/* Select a dropdown item and invoke its callback. */
 static void OnDropDownItemClick(
     Clay_ElementId elementId,
     Clay_PointerData pointerInfo,
@@ -49,6 +51,7 @@ static void OnDropDownItemClick(
     }
 }
 
+/* Render a general-purpose labeled button. */
 void MainButton(
     Clay_String buttonText,
     Clay_Color color,
@@ -69,6 +72,7 @@ void MainButton(
     }
 }
 
+/* Render a tab label and optional close control. */
 void TabButton(
     Clay_String buttonText, 
     Clay_Color color, 
@@ -115,6 +119,7 @@ void TabButton(
     }
 }
 
+/* Render the plus control used to add a tab. */
 void AddTabButton(){
     Clay_TextElementConfig textConfig = CLAY_TEXT_CONFIG({ .fontSize = 24, .textColor = { 0, 0, 0, 255 } });
     CLAY_AUTO_ID({ 
@@ -133,6 +138,7 @@ void AddTabButton(){
     }
 }
 
+/* Render the floating list of dropdown items. */
 static void DropDownList(DropDownModel *model) {
     Clay_FloatingElementConfig floatingConfig = {
         .attachPoints = {
@@ -168,6 +174,7 @@ static void DropDownList(DropDownModel *model) {
     }
 }
 
+/* Render a dropdown trigger and open its item list when selected. */
 void DropDownButton(
     DropDownModel *model,
     Clay_String buttonText,
@@ -182,6 +189,7 @@ void DropDownButton(
     }
 }
 
+/* Render one dropdown item with a corner radius based on its position. */
 void DropDownItemButton(
     Clay_String buttonText,
     void(*OnClick)(Clay_ElementId elementId, Clay_PointerData pointerInfo, void *userData),
@@ -209,6 +217,7 @@ void DropDownItemButton(
     }
 }
 
+/* Render the secondary button variant. */
 void SecondaryButton(void){
 
 }
