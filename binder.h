@@ -1,4 +1,4 @@
-#include "../clay/clay.h"
+#include "./clay/clay.h"
 #include "./components/buttons.h"
 #include "./components/windows.h"
 #include "./components/layoutCreators.h"

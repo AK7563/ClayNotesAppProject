@@ -1,5 +1,5 @@
 clear &&                                                                  \
-cp clay.h clay.c && 		                                              \
+cp clay/clay.h clay.c && 		                                          \
 mkdir -p build &&                                                         \
 clang                                                                     \
 -Os                                                                       \
@@ -19,6 +19,6 @@ utility/*.c                                                               \
 -v                                                                        \
 -O0                                                                       \
 -g &&                                                                     \
-cp renderer.html build/index.html &&                                      \
+cp clay/renderer.html build/index.html &&                                 \
 cp -r fonts/ build/fonts  &&                                              \
 rm clay.c
